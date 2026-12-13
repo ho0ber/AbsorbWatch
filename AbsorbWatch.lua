@@ -18,7 +18,10 @@ local DEFAULTS = {
   raid = true,              -- also draw bars on raid frames and raid-style party frames
   popSound = "BubblePop",   -- sound when your absorb runs out ("Off" to disable)
   popChannel = "SFX",
+  soulSound = "Bloop",      -- sound when Weakened Soul fades from you ("Off" to disable)
 }
+
+local WEAKENED_SOUL = 6788
 
 local SOUND_PATH = "Interface\\AddOns\\AbsorbWatch\\Sounds\\"
 local SOUNDS = { -- key -> label (files are Sounds\<key>.wav)
@@ -225,6 +228,32 @@ local function ResyncPop()
 end
 
 ------------------------------------------------------------------------------------------------
+-- Weakened Soul sound
+------------------------------------------------------------------------------------------------
+-- The engine plays this itself, so it works in combat even though aura changes are secret there.
+-- Registering can only be done out of combat; a refused registration returns nil and is retried later.
+local soulSoundID
+local soulPending = false
+
+local function RegisterSoulSound()
+  if not (C_UnitAuras and C_UnitAuras.AddAuraSound and Enum.UnitAuraSoundTrigger) then return end
+  if InCombatLockdown() then soulPending = true; return end
+  if soulSoundID then
+    C_UnitAuras.RemoveAuraSound(soulSoundID)
+    soulSoundID = nil
+  end
+  soulPending = false
+  if db.soulSound == "Off" then return end
+  local ok, id = pcall(C_UnitAuras.AddAuraSound, Enum.UnitAuraSoundTrigger.Removed, {
+    unitToken = "player",
+    spellID = WEAKENED_SOUL,
+    soundFileName = SOUND_PATH .. db.soulSound .. ".wav",
+    outputChannel = db.popChannel,
+  })
+  if ok and id then soulSoundID = id else soulPending = true end
+end
+
+------------------------------------------------------------------------------------------------
 -- Update / refresh
 ------------------------------------------------------------------------------------------------
 local function SetTextSafe(fs, v)
@@ -321,19 +350,26 @@ local function RegisterSettings()
   Add("text", "Show absorb amount", "Show your total absorb as a number to the right of your health bar. Hidden when you have no absorb.")
 
   -- Changing either sound setting plays a preview.
+  local function SoundOptions()
+    local c = Settings.CreateControlTextContainer()
+    for _, s in ipairs(SOUNDS) do c:Add(s[1], s[2]) end
+    return c:GetData()
+  end
   local function Preview() lastPop = 0; PlayPop() end
+  local function PreviewSoul()
+    RegisterSoulSound()
+    if db.soulSound ~= "Off" then PlaySoundFile(SOUND_PATH .. db.soulSound .. ".wav", db.popChannel) end
+  end
   Add("popSound", "Shield break sound", "Sound to play when your absorb shields run out (broken or expired).",
-    function()
-      local c = Settings.CreateControlTextContainer()
-      for _, s in ipairs(SOUNDS) do c:Add(s[1], s[2]) end
-      return c:GetData()
-    end, Preview)
-  Add("popChannel", "Shield break sound channel", "Which volume slider controls the shield break sound.",
+    SoundOptions, Preview)
+  Add("soulSound", "Weakened Soul faded sound",
+    "Sound to play when Weakened Soul fades from you, so you can be shielded again.", SoundOptions, PreviewSoul)
+  Add("popChannel", "Sound channel", "Which volume slider controls AbsorbWatch's sounds.",
     function()
       local c = Settings.CreateControlTextContainer()
       for _, ch in ipairs(CHANNELS) do c:Add(ch, ch) end
       return c:GetData()
-    end, Preview)
+    end, function() Preview(); RegisterSoulSound() end)
 
   Settings.RegisterAddOnCategory(category)
 end
@@ -370,10 +406,11 @@ ev:SetScript("OnEvent", function(self, event, arg1)
   end
   if event == "PLAYER_ENTERING_WORLD" or event == "GROUP_ROSTER_UPDATE" then
     Refresh()
-    if event == "PLAYER_ENTERING_WORLD" then ResyncPop() end
+    if event == "PLAYER_ENTERING_WORLD" then ResyncPop(); RegisterSoulSound() end
   elseif event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST"
       or event == "PLAYER_REGEN_ENABLED" then
     ResyncPop()
+    if soulPending and event == "PLAYER_REGEN_ENABLED" then RegisterSoulSound() end
   else
     Update()
   end

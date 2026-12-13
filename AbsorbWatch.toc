@@ -1,7 +1,8 @@
 ## Interface: 16001
 ## Title: AbsorbWatch
 ## Notes: Shows your current total damage absorb (secret-value safe, works in combat).
-## Version: 0.4.0
+## IconTexture: Interface\Icons\Spell_Holy_PowerWordShield
+## Version: 0.5.0
 ## SavedVariables: AbsorbWatchDB
 
 AbsorbWatch.lua
